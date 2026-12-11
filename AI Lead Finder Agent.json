@@ -1,0 +1,269 @@
+{
+  "name": "AI Lead Finder Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "AI Lead Finder",
+        "formDescription": "Enter a business niche and city to find potential clients.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Business Type",
+              "fieldName": "Business Type",
+              "placeholder": "dental clinics",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "City",
+              "fieldName": "City",
+              "placeholder": "Chennai, India",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.7,
+      "position": [
+        0,
+        0
+      ],
+      "id": "a28d73a9-f065-4e83-8b8f-ee065a8b732f",
+      "name": "On form submission",
+      "webhookId": "4acb79aa-84b6-475d-aeb6-b06a6e56d0be"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/actors/compass~crawler-google-places/run-sync-get-dataset-items?token=YOUR_APIFY_TOKEN",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"searchStringsArray\": [\"{{ $json['Business Type'] }}\"],\n  \"locationQuery\": \"{{ $json['City'] }}\",\n  \"maxCrawledPlacesPerSearch\": 9,\n  \"language\": \"en\"\n}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "698d72ef-6a5d-4264-8607-5fe7edd402d0",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a B2B lead qualification specialist for a web design and local digital marketing freelancer.\nAnalyze this business from Google Maps:\n- Business Name: {{ $json.title }}\n- Category: {{ $json.categoryName }}\n- Rating: {{ $json.totalScore }} ({{ $json.reviewsCount }} reviews)\n- Website: {{ $json.website || 'No website' }}\n- Phone: {{ $json.phone || 'None' }}\n\nScore this business from 1 to 10 as a potential client:\n- Give 8 to 10 if they have NO website, OR have a rating under 4.3, OR have fewer than 30 reviews.\n- Give 1 to 5 if they already have a strong website and 100+ great reviews.\n\nReturn:\n1. lead_score (number from 1 to 10)\n2. why_they_need_us (1 sharp sentence explaining their exact gap)\n3. email_subject (short, natural 5-word subject line)\n4. draft_email (a friendly, under-70-word personalized email referencing their exact business name and gap, with no corporate buzzwords)",
+        "hasOutputParser": true,
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        448,
+        0
+      ],
+      "id": "99457ced-4056-461f-93af-2b121cd38dc6",
+      "name": "Basic LLM Chain"
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"lead_score\": 8,\n  \"why_they_need_us\": \"Strong local reviews but no website to capture online bookings.\",\n  \"email_subject\": \"Quick idea for your clinic\",\n  \"draft_email\": \"Hi team, I noticed your great reviews on Google Maps...\"\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        576,
+        208
+      ],
+      "id": "ebea439d-6f77-4303-b104-4dbb79af8062",
+      "name": "Structured Output Parser"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "1de6cc83-f8dd-4f07-bef5-65ce5d9045c3",
+              "leftValue": "={{ $json.output.lead_score }}",
+              "rightValue": 7,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        800,
+        0
+      ],
+      "id": "5a06d3f8-8e7b-4066-8e66-b3f6f965e4fb",
+      "name": "Filter"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "",
+          "cachedResultUrl": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "",
+          "cachedResultUrl": ""
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1024,
+        0
+      ],
+      "id": "7b61515b-4b38-47b0-ab5c-7a84ca07d622",
+      "name": "Append row in sheet"
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ $('Filter').item.json.output.email_subject }}",
+        "message": "={{ $('Filter').item.json.output.draft_email }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1248,
+        0
+      ],
+      "id": "3cab4cda-1ef5-48ba-bbd9-48ee2d3d2763",
+      "name": "Create a draft",
+      "webhookId": "01a17206-9373-4a06-ad92-9bded987b556"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        336,
+        208
+      ],
+      "id": "b02eba2c-5427-489d-9cda-2e9b3711f699",
+      "name": "Groq Chat Model"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Filter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append row in sheet": {
+      "main": [
+        [
+          {
+            "node": "Create a draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "6a14e8f7-d48a-4b15-9ebd-b1cba41a0411",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "fb1f6439fe446c9a55de9eeb81f7c84e154263f6440c56abba09ecd57dc079aa"
+  },
+  "nodeGroups": [],
+  "id": "O3rXIhqHqZQ9w5rK",
+  "tags": []
+}
